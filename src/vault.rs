@@ -146,7 +146,7 @@ impl Vault {
 
         if auth_decrypted != b"RAX_AUTH" {
             return Err(Error::new(
-                ErrorKind::InvalidData,
+                ErrorKind::PermissionDenied,
                 "Access Denied: Auth Block corrupted or wrong password!",
             ));
         }
@@ -643,7 +643,11 @@ mod tests {
         Vault::create(&vault_path, 2, "admin123").unwrap();
 
         let result = Vault::open(&vault_path, "wrong_password");
-        assert!(result.is_err());
+        if let Err(e) = result {
+            assert_eq!(e.kind(), ErrorKind::PermissionDenied);
+        } else {
+            panic!("Vault opened with wrong password, which should not happen.");
+        }
     }
 
     /// Tests if the program handles corrupted files correctly
@@ -660,7 +664,11 @@ mod tests {
         file.sync_all().unwrap();
 
         let result = Vault::open(&vault_path, "admin123");
-        assert!(result.is_err());
+        if let Err(e) = result {
+            assert_eq!(e.kind(), ErrorKind::InvalidData);
+        } else {
+            panic!("Vault opened with corrupted magic bytes, which should not happen.");
+        }
     }
 
     /// End-to-end integration test: importing a file, checking RAM, and extracting it.

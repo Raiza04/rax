@@ -6,7 +6,7 @@
 
 use clap::{Parser, Subcommand};
 use rpassword::prompt_password;
-use std::io::Result;
+use std::io::{Error, ErrorKind, Result};
 use std::path::PathBuf;
 use zeroize::Zeroize;
 
@@ -156,12 +156,46 @@ fn run_app() -> Result<()> {
 
 fn check_login() -> Result<Vault> {
     let vault_path = get_vault_path()?;
-    let mut pass_auth = prompt_password("Enter the admin password: ")?;
-    let vault = Vault::open(&vault_path, &pass_auth);
-    pass_auth.zeroize();
-    let res_vault = vault?;
+    if !vault_path.is_file() {
+        return Err(Error::new(
+            ErrorKind::NotFound,
+            format!(
+                "Vault file not found at '{}'. Please create a vault first.",
+                vault_path.display()
+            ),
+        ));
+    }
 
-    Ok(res_vault)
+    let mut count = 3;
+
+    while count > 0 {
+        let mut pass_auth = prompt_password("Enter the admin password: ")?;
+        let vault = Vault::open(&vault_path, &pass_auth);
+        pass_auth.zeroize();
+
+        match vault {
+            Ok(v) => {
+                return Ok(v);
+            }
+            Err(e) => match e.kind() {
+                ErrorKind::PermissionDenied => {
+                    if count - 1 != 0 {
+                        ui::error("Access Denied: Auth Block corrupted or wrong password!");
+                    }
+                    count -= 1;
+                    continue;
+                }
+                _ => {
+                    return Err(e);
+                }
+            },
+        }
+    }
+
+    Err(Error::new(
+        ErrorKind::PermissionDenied,
+        "Access Denied: Too many failed attempts.",
+    ))
 }
 
 /// The main entry point.
